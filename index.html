@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Library Login</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+body { font-family: Arial; padding:20px; }
+input { display:block; margin:10px 0; padding:8px; width:280px; }
+button { padding:10px; }
+small { color: gray; }
+</style>
+</head>
+
+<body>
+
+<h2>Sign Up</h2>
+
+<input id="su_student" placeholder="Student Number">
+
+<input 
+  id="su_name" 
+  placeholder="Last Name, First Name MI (e.g. Dela Cruz, Teromo)"
+>
+<small>Format: Last Name, First Name Middle Initial (optional)</small>
+
+<input id="su_email" placeholder="Email">
+<input id="su_phone" placeholder="Phone">
+<input id="su_password" type="password" placeholder="Password">
+
+<button onclick="signUp()">Register</button>
+
+<hr>
+
+<h2>Login</h2>
+
+<input id="li_student" placeholder="Student Number">
+<input id="li_email" placeholder="Email">
+<input id="li_password" type="password" placeholder="Password">
+
+<button onclick="login()">Login</button>
+
+
+<script>
+
+// Correct supabaseClient initialization
+const { createClient } = window.supabase;
+
+const supabaseClient = createClient(
+  "https://vwzhzycagqqhcxboojtc.supabase.co",
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZ3emh6eWNhZ3FxaGN4Ym9wanRjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NjI4NjEsImV4cCI6MjA5MDEzODg2MX0.KajiaXQecd-Icu6D9XUKViBsRn4bldVfwoFeamog8ww"
+);
+
+
+// Name format validator
+function validateNameFormat(name) {
+  const pattern = /^[A-Za-z\s]+,\s[A-Za-z\s]+(\s[A-Za-z]\.?)?$/;
+  return pattern.test(name);
+}
+
+function normalizeName(name) {
+  return name
+    .toLowerCase()
+    .replace(/[.,]/g, "")       // remove punctuation
+    .replace(/\s+/g, " ")       // normalize spaces
+    .trim();
+}
+
+function normalizeStudentNumber(num) {
+  return num
+    .toUpperCase()
+    .replace(/\s+/g, "")
+    .replace(/-/g, "");
+}
+
+// SIGN UP
+async function signUp() {
+
+  const studentRaw = document.getElementById("su_student").value.trim();
+  const student = normalizeStudentNumber(studentRaw);
+  const name = document.getElementById("su_name").value.trim();
+  const email = document.getElementById("su_email").value.trim();
+  const phone = document.getElementById("su_phone").value.trim();
+  const password = document.getElementById("su_password").value;
+
+  const normalizedInput = normalizeName(name);
+
+
+  const { data: students, error } = await supabaseClient
+    .from("students_masterlist")
+    .select("*");
+
+  if (error) {
+  console.error(error);
+  alert("Database error: " + error.message);
+  return;
+}
+
+
+  const studentData = students.find(s =>
+    normalizeStudentNumber(s.student_number) === student
+  );
+
+  if (!studentData) {
+    alert("Student number not found.");
+    return;
+  }
+
+
+  const normalizedDB = normalizeName(studentData.full_name);
+
+  if (!normalizedDB.includes(normalizedInput) &&
+      !normalizedInput.includes(normalizedDB)) {
+    alert("Student name does not match records.");
+    return;
+  }
+
+
+  if (studentData.is_registered) {
+    alert("This student is already registered.");
+    return;
+  }
+
+
+  const { data: authData, error: authError } =
+    await supabaseClient.auth.signUp({
+      email: email,
+      password: password
+    });
+
+  if (authError) {
+    alert(authError.message);
+    return;
+  }
+
+
+  const user = authData.user;
+
+
+  const { error: profileError } = await supabaseClient
+    .from("profiles")
+    .insert({
+      id: user.id,
+      student_number: studentData.student_number,
+      full_name: studentData.full_name,
+      email: email,
+      phone: phone,
+      role: "user"
+    });
+
+  if (profileError) {
+    alert(profileError.message);
+    return;
+  }
+
+
+  await supabaseClient
+    .from("students_masterlist")
+    .update({ is_registered: true })
+    .eq("student_number", studentData.student_number);
+
+  alert("Registration successful! Check your email.");
+}
+
+
+
+// LOGIN
+async function login() {
+
+  const student = normalizeStudentNumber(
+  document.getElementById("li_student").value
+);
+  const email = document.getElementById("li_email").value.trim();
+  const password = document.getElementById("li_password").value;
+
+  const { data, error } =
+    await supabaseClient.auth.signInWithPassword({
+      email: email,
+      password: password
+    });
+
+  if (error) {
+    alert(error.message);
+    return;
+  }
+
+  const user = data.user;
+
+
+  const { data: profiles } = await supabaseClient
+  .from("profiles")
+  .select("*")
+  .eq("id", user.id);
+
+const profile = profiles.find(p =>
+  normalizeStudentNumber(p.student_number) === student
+);
+
+
+  if (!profile) {
+    alert("Student number mismatch.");
+    await supabaseClient.auth.signOut();
+    return;
+  }
+
+
+  if (profile.role === "admin") {
+    alert("Welcome Admin!");
+  } else {
+    alert("Welcome User!");
+  }
+
+}
+
+
+// expose functions globally for buttons
+window.signUp = signUp;
+window.login = login;
+
+</script>
+
+</body>
+</html>
